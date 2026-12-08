@@ -1396,4 +1396,35 @@ static final String test33 = "<html>\n"
         assertEquals("", as.scan(test34b, policy, AntiSamy.SAX).getCleanHTML());
     }
 */
+
+    @Test
+    public void entityReferenceEncodedInHtmlAttribute() throws ScanException, PolicyException {
+        // Concern is that "&" is not being encoded and "#00058" was not being interpreted as ":"
+        // so the validations based on regexp passed and a browser would load "&:" together.
+        // All this when not using the XHTML serializer.
+        Policy revised = policy.cloneWithDirective("useXHTML","false");
+        assertThat(as.scan("<p><a href=\"javascript&#00058x=1,%61%6c%65%72%74%28%22%62%6f%6f%6d%22%29\">xss</a></p>", revised, AntiSamy.DOM).getCleanHTML(),
+                containsString("javascript&amp;#00058"));
+        assertThat(as.scan("<p><a href=\"javascript&#00058x=1,%61%6c%65%72%74%28%22%62%6f%6f%6d%22%29\">xss</a></p>", revised, AntiSamy.SAX).getCleanHTML(),
+                containsString("javascript&amp;#00058"));
+    }
+
+    @Test
+    public void entityReferenceEncodedInHtmlUriAttributes() throws ScanException, PolicyException {
+        // With the HTML serializer, every URI attribute (href, src) must be entity encoded, otherwise
+        // a browser decodes "&#00058" to ":" and the value becomes a "javascript:" URL.
+        Policy revised = policy.cloneWithDirective("useXHTML","false");
+        String anchor = "<p><a href=\"javascript&#00058x=1,%61%6c%65%72%74%28%22%62%6f%6f%6d%22%29\">xss</a></p>";
+        String image = "<p><img src=\"javascript&#00058x=1,%61%6c%65%72%74%28%22%62%6f%6f%6d%22%29\" /></p>";
+        int[] scanTypes = new int[]{AntiSamy.DOM, AntiSamy.SAX};
+        for (int scanType : scanTypes) {
+            String cleanAnchor = as.scan(anchor, revised, scanType).getCleanHTML();
+            assertThat(cleanAnchor, containsString("href=\"javascript&amp;#00058x=1,"));
+            assertThat(cleanAnchor, not(containsString("javascript&#00058")));
+
+            String cleanImage = as.scan(image, revised, scanType).getCleanHTML();
+            assertThat(cleanImage, containsString("src=\"javascript&amp;#00058x=1,"));
+            assertThat(cleanImage, not(containsString("javascript&#00058")));
+        }
+    }
 }

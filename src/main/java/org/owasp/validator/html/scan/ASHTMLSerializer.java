@@ -7,10 +7,12 @@ import org.owasp.validator.html.InternalPolicy;
 
 import java.io.IOException;
 import java.io.Writer;
+import java.util.logging.Logger;
 
 @SuppressWarnings("deprecation")
 public class ASHTMLSerializer extends org.apache.xml.serialize.HTMLSerializer {
 
+	private static final Logger logger = Logger.getLogger(ASHTMLSerializer.class.getName());
 	private boolean encodeAllPossibleEntities;
 
     public ASHTMLSerializer(Writer w, OutputFormat format, InternalPolicy policy) {
@@ -67,4 +69,14 @@ public class ASHTMLSerializer extends org.apache.xml.serialize.HTMLSerializer {
 			_printer.flush();
 	}
 
+	@Override
+	protected String escapeURI(String uri) {
+		String originalURI = uri;
+		try {
+			printEscaped(uri);
+		} catch (IOException e) {
+			logger.severe("URI escaping failed for value: " + originalURI);
+		}
+		return "";
+	}
 }
