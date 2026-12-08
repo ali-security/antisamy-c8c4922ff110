@@ -1521,4 +1521,59 @@ static final String test33 = "<html>\n"
             assertThat(as.scan(input, revised, AntiSamy.SAX).getCleanHTML(), containsString("<!-- comment -->"));
         }
     }
+
+    @Test
+    public void testBangCommentsWhenPreservingComments() throws ScanException, PolicyException {
+        // Concern is that when preserving comments, certain endings of comments would be
+        // misinterpreted.
+        TestPolicy revised = policy.cloneWithDirective(Policy.PRESERVE_COMMENTS, "true");
+        assertThat(as.scan("<!--<div/>--!><img src=x onerror=mxss(1)> <li>--></p>", revised, AntiSamy.DOM).getCleanHTML(),
+                not(containsString("mxss")));
+        assertThat(as.scan("<!--<div/>--!><img src=x onerror=mxss(1)> <li>--></p>", revised, AntiSamy.SAX).getCleanHTML(),
+                not(containsString("mxss")));
+        assertThat(as.scan("<!--<div/>--><img src=x onerror=mxss(1)> <li>--></p><input/>", revised, AntiSamy.DOM).getCleanHTML(),
+                not(containsString("mxss")));
+        assertThat(as.scan("<!--<div/>--><img src=x onerror=mxss(1)> <li>--></p><input/>", revised, AntiSamy.SAX).getCleanHTML(),
+                not(containsString("mxss")));
+    }
+
+    @Test
+    public void testCommentsEndedEarlyByBrowsersWhenPreservingComments() throws ScanException, PolicyException {
+        // The HTML parser only ends a comment at "-->", while browsers also end it at "--!>" and
+        // read "<!-->" and "<!--->" as empty comments. Preserving the rest of such a comment would
+        // let a browser render it as markup (mutation XSS).
+        String[] payloads = {
+            "<div><!--<div/>--!><img src=x onerror=mxss(1)> <li>--></div>",
+            "<div><!-- a ---!><img src=x onerror=mxss(1)>--></div>",
+            "<div><!--><img src=x onerror=mxss(1)>--></div>",
+            "<div><!---><img src=x onerror=mxss(1)>--></div>",
+            "<div><!---[if IE]-!><img src=x onerror=mxss(1)>--></div>",
+            "<div><!---[if IE]>><img src=x onerror=mxss(1)>--></div>"
+        };
+
+        TestPolicy revised = policy.cloneWithDirective(Policy.PRESERVE_COMMENTS, "true");
+
+        List<String> leaks = new ArrayList<String>();
+        for (String payload : payloads) {
+            String domOutput = as.scan(payload, revised, AntiSamy.DOM).getCleanHTML();
+            if (domOutput.contains("mxss")) {
+                leaks.add("DOM " + payload + " => " + domOutput);
+            }
+            String saxOutput = as.scan(payload, revised, AntiSamy.SAX).getCleanHTML();
+            if (saxOutput.contains("mxss")) {
+                leaks.add("SAX " + payload + " => " + saxOutput);
+            }
+        }
+        assertTrue("Comments ended early by browsers were preserved: " + leaks, leaks.isEmpty());
+
+        // The part a browser reads as the comment is still preserved.
+        String input = "<div>text <!-- comment --!><img src=x onerror=mxss(1)>--></div>";
+        assertThat(as.scan(input, revised, AntiSamy.DOM).getCleanHTML(), containsString("<!-- comment -->"));
+        assertThat(as.scan(input, revised, AntiSamy.SAX).getCleanHTML(), containsString("<!-- comment -->"));
+
+        // Comments a browser ends where the parser does are kept as they are.
+        input = "<div>text <!-- a -- b ! -!> c --></div>";
+        assertThat(as.scan(input, revised, AntiSamy.DOM).getCleanHTML(), containsString("<!-- a -- b ! -!> c -->"));
+        assertThat(as.scan(input, revised, AntiSamy.SAX).getCleanHTML(), containsString("<!-- a -- b ! -!> c -->"));
+    }
 }

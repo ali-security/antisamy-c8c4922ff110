@@ -25,6 +25,7 @@
 package org.owasp.validator.html.scan;
 
 import java.util.*;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.apache.xerces.util.AugmentationsImpl;
@@ -130,6 +131,12 @@ public class MagicSAXFilter extends DefaultFilter implements XMLDocumentFilter {
 			// PRESERVE_COMMENTS setting.
 			if (value != null) {
                 value = conditionalDirectives.matcher(value).replaceAll("");
+                // Keep only what a browser reads as the comment, to prevent
+                // mutation XSS.
+                Matcher commentEnd = Constants.BROWSER_COMMENT_END.matcher(value);
+                if (commentEnd.find()) {
+                    value = value.substring(0, commentEnd.start());
+                }
 				super.comment(new XMLString(value.toCharArray(), 0, value.length()), augs);
 			}
 		}

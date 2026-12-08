@@ -24,6 +24,7 @@
 package org.owasp.validator.html.scan;
 
 import java.util.*;
+import java.util.regex.Pattern;
 
 import org.owasp.validator.html.Policy;
 import org.owasp.validator.html.model.Attribute;
@@ -54,6 +55,14 @@ public class Constants {
      */
     static final Set<String> RAW_TEXT_ELEMENTS = Collections.unmodifiableSet(new HashSet<String>(Arrays.asList(
             "iframe", "noembed", "noframes", "noscript", "plaintext", "script", "style", "textarea", "title", "xmp")));
+
+    /*
+     * Where a browser ends a comment written out as "<!--" + data + "-->": at a leading ">" or
+     * "->" (an empty comment) and at the first "-->" or "--!>" in the data. The HTML parser only
+     * ends a comment at "-->", so a preserved comment is cut here; otherwise a browser would render
+     * the rest of it as markup (mutation XSS).
+     */
+    static final Pattern BROWSER_COMMENT_END = Pattern.compile("^-?>|--!?>");
 
     static {
         Attribute paramNameAttr = new Attribute("name", Arrays.asList(Policy.ANYTHING_REGEXP), Collections.<String>emptyList(), null, null );
