@@ -46,6 +46,15 @@ public class Constants {
     	"iframe", "script", "link"
     };
 
+    /*
+     * Elements whose content browsers parse as (escapable) raw text, never as markup. The HTML
+     * parser may still report a comment inside one of them (e.g. for a self-closed start tag like
+     * "<textarea/>"), and preserving it would let a browser end the element inside the comment and
+     * render the rest of it as markup (mutation XSS).
+     */
+    static final Set<String> RAW_TEXT_ELEMENTS = Collections.unmodifiableSet(new HashSet<String>(Arrays.asList(
+            "iframe", "noembed", "noframes", "noscript", "plaintext", "script", "style", "textarea", "title", "xmp")));
+
     static {
         Attribute paramNameAttr = new Attribute("name", Arrays.asList(Policy.ANYTHING_REGEXP), Collections.<String>emptyList(), null, null );
         Attribute paramValueAttr = new Attribute("value", Arrays.asList(Policy.ANYTHING_REGEXP), Collections.<String>emptyList(), null, null );

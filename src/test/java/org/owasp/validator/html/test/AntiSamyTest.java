@@ -43,7 +43,9 @@ import java.io.StringReader;
 import java.io.StringWriter;
 import java.io.Writer;
 import java.net.URL;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -1454,5 +1456,69 @@ static final String test33 = "<html>\n"
         input = "<style/><math>'<noframes ></style><img src=x onerror=mxss(1)></noframes>'";
         assertThat(as.scan(input, policy, AntiSamy.DOM).getCleanHTML(), not(containsString("mxss")));
         assertThat(as.scan(input, policy, AntiSamy.SAX).getCleanHTML(), not(containsString("mxss")));
+    }
+
+    @Test
+    public void testRawTextProcessingWhenPreservingComments() throws ScanException, PolicyException {
+        // Concern is that when preserving comments, certain tags would get their content badly parsed
+        // due to mutation XSS.
+        String[] payloads = {
+            "<noscript><!--</noscript><img src=x onerror=mxss(1)>-->",
+            "<textarea/><!--</textarea><img src=x onerror=mxss(1)>-->",
+            "<xmp/><!--</xmp><img src=x onerror=mxss(1)>-->"
+        };
+
+        TestPolicy revised = policy.cloneWithDirective(Policy.PRESERVE_COMMENTS, "true");
+        Tag tag = new Tag("xmp", Collections.<String, Attribute>emptyMap(), Policy.ACTION_VALIDATE);
+        revised = revised.addTagRule(tag);
+
+        for (String payload : payloads) {
+            assertThat(as.scan(payload, revised, AntiSamy.DOM).getCleanHTML(), not(containsString("mxss")));
+            assertThat(as.scan(payload, revised, AntiSamy.SAX).getCleanHTML(), not(containsString("mxss")));
+        }
+    }
+
+    @Test
+    public void testCommentsInsideRawTextElementsWhenPreservingComments() throws ScanException, PolicyException {
+        // Browsers parse the content of elements like textarea, xmp, noscript or noembed as text. When
+        // the HTML parser reports a comment inside one of them (self-closed start tags, noembed, nested
+        // children), preserving it lets a browser end the element inside the comment and render the
+        // rest of it as markup (mutation XSS).
+        String[] payloads = {
+            "<noscript><!--</noscript><img src=x onerror=mxss(1)>-->",
+            "<noscript/><!--</noscript><img src=x onerror=mxss(1)>-->",
+            "<textarea/><!--</textarea><img src=x onerror=mxss(1)>-->",
+            "<textarea/><b><!--</textarea><img src=x onerror=mxss(1)>--></b>",
+            "<xmp/><!--</xmp><img src=x onerror=mxss(1)>-->",
+            "<xmp/><b><!--</xmp><img src=x onerror=mxss(1)>--></b>",
+            "<noembed><!--</noembed><img src=x onerror=mxss(1)>-->"
+        };
+
+        TestPolicy revised = policy.cloneWithDirective(Policy.PRESERVE_COMMENTS, "true")
+                .addTagRule(new Tag("xmp", Collections.<String, Attribute>emptyMap(), Policy.ACTION_VALIDATE))
+                .addTagRule(new Tag("noembed", Collections.<String, Attribute>emptyMap(), Policy.ACTION_VALIDATE));
+
+        List<String> leaks = new ArrayList<String>();
+        for (String payload : payloads) {
+            String domOutput = as.scan(payload, revised, AntiSamy.DOM).getCleanHTML();
+            if (domOutput.contains("mxss")) {
+                leaks.add("DOM " + payload + " => " + domOutput);
+            }
+            String saxOutput = as.scan(payload, revised, AntiSamy.SAX).getCleanHTML();
+            if (saxOutput.contains("mxss")) {
+                leaks.add("SAX " + payload + " => " + saxOutput);
+            }
+        }
+        assertTrue("Comments preserved inside raw text elements: " + leaks, leaks.isEmpty());
+
+        // Comments outside of raw text elements are still preserved.
+        String[] inputs = {
+            "<div><textarea>text</textarea><!-- comment --></div>",
+            "<div><textarea/>text</textarea><!-- comment --></div>"
+        };
+        for (String input : inputs) {
+            assertThat(as.scan(input, revised, AntiSamy.DOM).getCleanHTML(), containsString("<!-- comment -->"));
+            assertThat(as.scan(input, revised, AntiSamy.SAX).getCleanHTML(), containsString("<!-- comment -->"));
+        }
     }
 }
